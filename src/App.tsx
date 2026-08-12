@@ -14,8 +14,8 @@ import { Ascent } from './screens/Ascent';
 import { LiveRoulette } from './screens/LiveRoulette';
 import { Offers } from './screens/Offers';
 import { Club } from './screens/Club';
-import { Cashier } from './screens/Cashier';
-import { Withdraw } from './screens/Withdraw';
+import { Store } from './screens/Store';
+import { Redeem } from './screens/Redeem';
 import { Account } from './screens/Account';
 import { RealityCheck } from './screens/RealityCheck';
 import { BreakLock } from './screens/BreakLock';
@@ -46,8 +46,8 @@ export default function App() {
         {s.screen === 'live' && <LiveRoulette />}
         {s.screen === 'offers' && <Offers />}
         {s.screen === 'club' && <Club />}
-        {s.screen === 'cashier' && <Cashier />}
-        {s.screen === 'withdraw' && <Withdraw />}
+        {s.screen === 'store' && <Store />}
+        {s.screen === 'redeem' && <Redeem />}
         {s.screen === 'account' && <Account />}
       </div>
 

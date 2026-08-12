@@ -1,22 +1,23 @@
 import { useState } from 'react';
 import { useStore } from '../state/store';
-import { money } from '../engine/economy';
+import { usd } from '../engine/economy';
+import { fmt } from '../engine/currency';
 import { sfx } from '../juice/audio';
 import { haptic } from '../juice/haptics';
 
-const DEPOSIT_STEPS = [50, 100, 250, 500, 1000];
-const LOSS_STEPS = [25, 50, 100, 300, 600];
+const SPEND_STEPS = [10, 25, 50, 100, 250];
+const LOSS_STEPS = [10, 25, 50, 100, 250];
 
 export function Onboarding() {
   const { s, d, toast } = useStore();
   const [step, setStep] = useState(1);
-  const [dep, setDep] = useState(500);
-  const [loss, setLoss] = useState(300);
+  const [dep, setDep] = useState(100);
+  const [loss, setLoss] = useState(100);
   const [check, setCheck] = useState(60);
 
   const titles = ['Welcome to Velour', "Verify it's you", 'Set your guardrails'];
   const bodies = [
-    'An after-hours room that gets hotter the longer you stay. Slots, a live table, and The Ascent — a climb you cash out of before the rope snaps.',
+    'An after-hours room that gets hotter the longer you stay. Play in Gold Coins for fun, or in Sweeps Coins — which you never buy, and can redeem for real prizes.',
     'A one-time check keeps your winnings payable and your account yours. Nothing is shared with third parties.',
     'Decide now what a good session looks like, while nothing is on the line. You can tighten these any time; loosening always takes 24 hours.',
   ];
@@ -26,7 +27,11 @@ export function Onboarding() {
     sfx.press();
     haptic.tap();
     if (step < 3) return setStep(step + 1);
-    d({ t: 'setLimits', limits: { ...s.limits, depositWeekly: dep, lossWeekly: loss, realityCheckMin: check }, immediate: true });
+    d({
+      t: 'setLimits',
+      limits: { ...s.limits, spendWeekly: dep, scLossWeekly: loss, realityCheckMin: check },
+      immediate: true,
+    });
     d({ t: 'onboarded' });
     toast('Limits saved. Have a good night.');
   };
@@ -142,18 +147,18 @@ export function Onboarding() {
       {step === 3 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <Picker
-            label="Weekly deposit limit"
-            steps={DEPOSIT_STEPS}
+            label="Weekly spend limit"
+            steps={SPEND_STEPS}
             value={dep}
             onChange={setDep}
-            fmt={money}
+            fmt={usd}
           />
           <Picker
-            label="Weekly loss limit"
+            label="Weekly Sweeps loss limit"
             steps={LOSS_STEPS}
             value={loss}
             onChange={setLoss}
-            fmt={money}
+            fmt={(v) => fmt('SC', v).replace('.00', '')}
           />
           <Picker
             label="Remind me every"

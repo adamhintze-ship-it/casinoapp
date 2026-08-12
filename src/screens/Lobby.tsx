@@ -1,14 +1,16 @@
 import { useStore } from '../state/store';
 import { GAMES, LIVE_TABLES, byId, screenFor, type Game } from '../catalog';
-import { money, moneyShort, tierOf, duration } from '../engine/economy';
+import { moneyShort, tierOf, duration } from '../engine/economy';
+import { dailyReward } from '../engine/currency';
 import { Odometer } from '../components/bits';
 import { HeatRail } from '../components/HeatRail';
+import { CurrencyToggle } from '../components/CurrencyToggle';
 import { sfx } from '../juice/audio';
 import { haptic } from '../juice/haptics';
 import type { Screen } from '../state/types';
 
 export function Lobby() {
-  const { s, d, go, toast } = useStore();
+  const { s, d, go, toast, money } = useStore();
   const hero = byId('the-ascent');
   const tier = tierOf(s.points);
   const hour = new Date().getHours();
@@ -36,14 +38,18 @@ export function Lobby() {
               Marcus · {tier.name}
             </div>
           </div>
-          <button className="balance-pill" onClick={() => go('cashier')}>
-            <Odometer className="amt" value={s.balance} />
+          <button className="balance-pill" onClick={() => go('store')} aria-label="Coin store">
+            <span className="amt">Store</span>
             <span className="plus">+</span>
           </button>
         </div>
       </header>
 
       <div style={{ padding: '4px 20px 0' }}>
+        <CurrencyToggle />
+      </div>
+
+      <div style={{ padding: '12px 20px 0' }}>
         <HeatRail />
       </div>
 
@@ -140,11 +146,11 @@ export function Lobby() {
         <button
           onClick={() => {
             if (dailyDone) return toast('Come back tomorrow to extend the streak');
-            const amount = 5 + s.streak * 2;
-            d({ t: 'claimDaily', amount });
+            const r = dailyReward(s.streak);
+            d({ t: 'claimDaily', gc: r.gc, sc: r.sc });
             sfx.deposit();
             haptic.win();
-            toast(`Night ${s.streak + 1} · ${money(amount)} added`);
+            toast(`Night ${s.streak + 1} · ${r.gc.toLocaleString('en-US')} GC + ${r.sc} SC`);
           }}
           className="card"
           style={{
@@ -177,7 +183,9 @@ export function Lobby() {
           <span style={{ flex: 1 }}>
             <span style={{ display: 'block', fontSize: 14, fontWeight: 700 }}>Nightly streak</span>
             <span style={{ display: 'block', fontSize: 11.5, color: 'var(--t3)', marginTop: 2 }}>
-              {dailyDone ? 'Claimed tonight' : `Claim ${money(5 + s.streak * 2)} for night ${s.streak + 1}`}
+              {dailyDone
+                ? 'Claimed tonight'
+                : `${dailyReward(s.streak).gc.toLocaleString('en-US')} GC + ${dailyReward(s.streak).sc} SC free`}
             </span>
           </span>
           {!dailyDone && (
@@ -336,7 +344,7 @@ export function Lobby() {
         <button onClick={() => go('account')} style={{ color: 'var(--accent)' }}>
           Account
         </button>
-        . <span className="sim-badge">Play money</span>
+        . <span className="sim-badge">Simulation</span>
       </div>
     </div>
   );

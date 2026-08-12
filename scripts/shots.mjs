@@ -53,12 +53,12 @@ await pause(1000);
 await shot('04-lobby-cold');
 
 // Slot: build heat with a run of spins
-await page.getByRole('button', { name: 'Grand' }).click();
+await page.locator('button').filter({ hasText: 'Midnight Velvet' }).first().click();
 await pause(900);
 await shot('05-slot-idle');
 
 for (let i = 0; i < 14; i++) {
-  await page.getByRole('button', { name: 'Spin', exact: true }).click().catch(() => {});
+  await page.locator('.spin-dial').click({ timeout: 2000 }).catch(() => {});
   await pause(1500);
 }
 await shot('06-slot-hot');
@@ -118,13 +118,20 @@ await page.locator('.tabbar button', { hasText: 'Account' }).click();
 await pause(800);
 await shot('18-account');
 
-// Cashier
-await page.locator('button.card').filter({ hasText: 'Balance' }).first().click();
+// Store + redemption
+await page.locator('.tabbar button', { hasText: 'Floor' }).click();
+await pause(600);
+await page.locator('.balance-pill').click();
 await pause(800);
-await shot('19-cashier');
-await page.getByRole('button', { name: /^Deposit \$/ }).click();
-await pause(2200);
-await shot('20-deposit-receipt');
+await shot('19-store');
+await page.locator('.pack').nth(1).click();
+await pause(2400);
+await shot('20-purchase-receipt');
+await page.getByRole('button', { name: 'Stay in the store' }).click().catch(() => {});
+await pause(500);
+await page.getByRole('button', { name: 'Redeem', exact: true }).click();
+await pause(800);
+await shot('21-redeem');
 
 console.log('\nerrors:', errors.length);
 for (const e of errors.slice(0, 20)) console.log('  !', e);

@@ -21,32 +21,35 @@ import {
   type TablePlayer,
 } from '../engine/ascent';
 import { randomHex, sha256, systemRng } from '../engine/rng';
-import { canStake, money, mult as fmtMult } from '../engine/economy';
+import { canStake, mult as fmtMult } from '../engine/economy';
+import { BET_LADDER } from '../engine/currency';
 import { sfx } from '../juice/audio';
 import { haptic } from '../juice/haptics';
 import { Odometer, Sheet } from '../components/bits';
 import { HeatRail } from '../components/HeatRail';
+import { CurrencyToggle } from '../components/CurrencyToggle';
 
 type Phase = 'betting' | 'climbing' | 'busted' | 'cashed';
 
 const BET_WINDOW = 6000;
 const HOLD_AFTER = 3200;
-const STAKES = [1, 2, 5, 10, 25, 50];
 
 const rng = systemRng();
 
 export function Ascent() {
-  const { s, d, go, toast, bump } = useStore();
+  const { s, d, go, toast, bump, bal, money } = useStore();
+  const STAKES = BET_LADDER[s.currency].slice(0, 6);
 
   const [phase, setPhase] = useState<Phase>('betting');
   const [m, setM] = useState(1);
   const [countdown, setCountdown] = useState(BET_WINDOW);
-  const [stake, setStake] = useState(5);
+  const [stake, setStake] = useState(() => BET_LADDER[s.currency][2]!);
   const [placed, setPlaced] = useState(0);
   const [autoTarget, setAutoTarget] = useState<number | null>(null);
   const [history, setHistory] = useState<number[]>([]);
   const [, setTable] = useState<TablePlayer[]>([]);
   const [feed, setFeed] = useState<{ who: string; at: number; won: number }[]>([]);
+  const stakeScale = s.currency === 'GC' ? 20_000 : 1;
   const [cashedAt, setCashedAt] = useState<number | null>(null);
   const [fairOpen, setFairOpen] = useState(false);
 
@@ -61,10 +64,17 @@ export function Ascent() {
   const lastTick = useRef(1);
   const nonceRef = useRef(s.nonce);
   const trail = useRef<{ t: number; m: number }[]>([]);
+  const scaleRef = useRef(stakeScale);
 
   useEffect(() => {
     placedRef.current = placed;
   }, [placed]);
+  // The two ladders are 10,000x apart, so a currency switch has
+  // to re-seat the stake or it becomes nonsense in the new mode.
+  useEffect(() => {
+    setStake(BET_LADDER[s.currency][2]!);
+    scaleRef.current = stakeScale;
+  }, [s.currency, stakeScale]);
   useEffect(() => {
     autoRef.current = autoTarget;
   }, [autoTarget]);
@@ -128,7 +138,7 @@ export function Ascent() {
     (at: number, auto: boolean) => {
       if (placedRef.current <= 0 || phaseRef.current !== 'climbing') return;
       const won = Math.round(placedRef.current * at * 100) / 100;
-      d({ t: 'settle', win: won, bet: placedRef.current });
+      d({ t: 'settle', win: won });
       bump(placedRef.current, won);
       setCashedAt(at);
       setPhase('cashed');
@@ -138,7 +148,7 @@ export function Ascent() {
       placedRef.current = 0;
       setPlaced(0);
     },
-    [d, bump, toast],
+    [d, bump, toast, money],
   );
 
   const startClimb = useCallback(() => {
@@ -192,7 +202,7 @@ export function Ascent() {
                 ...just.map((p) => ({
                   who: p.who,
                   at: p.cashedAt!,
-                  won: Math.round(p.stake * p.cashedAt! * 100) / 100,
+                  won: Math.round(p.stake * scaleRef.current * p.cashedAt! * 100) / 100,
                 })),
                 ...f,
               ].slice(0, 4),
@@ -281,15 +291,22 @@ export function Ascent() {
   /* ---------- actions --------------------------------------- */
 
   const place = () => {
-    const gate = canStake(stake, s.balance, s.lossThisWeek, s.limits, Date.now());
+    const gate = canStake(
+      stake,
+      bal,
+      s.currency === 'SC',
+      s.scLossThisWeek,
+      s.limits,
+      Date.now(),
+    );
     if (!gate.ok) {
       sfx.error();
       haptic.error();
       if (gate.reason === 'funds') {
-        toast('Not enough balance for that stake.');
-        go('cashier');
+        toast(`Not enough ${s.currency} for that stake.`);
+        go('store');
       } else if (gate.reason === 'loss') {
-        toast(`Weekly loss limit reached (${money(gate.cap)}). Play is paused.`);
+        toast(`Weekly Sweeps loss limit reached (${money(gate.cap)}).`);
       }
       return;
     }
@@ -339,8 +356,12 @@ export function Ascent() {
         </button>
       </header>
 
-      <div style={{ padding: '0 16px 12px' }}>
+      <div style={{ padding: '0 16px 10px' }}>
         <HeatRail compact />
+      </div>
+
+      <div style={{ padding: '0 16px 12px' }}>
+        <CurrencyToggle compact />
       </div>
 
       <div className="shaft" data-run={phase === 'climbing' ? '1' : '0'}>
@@ -405,7 +426,7 @@ export function Ascent() {
                 setStake(v);
               }}
             >
-              ${v}
+              {money(v).replace(/\.00$/, '')}
             </button>
           ))}
         </div>
@@ -452,7 +473,8 @@ export function Ascent() {
           }}
         >
           <span>
-            Balance <Odometer value={s.balance} style={{ color: 'var(--t1)', fontWeight: 700 }} />
+            Balance{' '}
+            <Odometer value={bal} format={money} style={{ color: 'var(--t1)', fontWeight: 700 }} />
           </span>
           <button onClick={() => setFairOpen(true)} style={{ color: 'var(--accent)' }}>
             Verify this round

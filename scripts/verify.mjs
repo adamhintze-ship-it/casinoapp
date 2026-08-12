@@ -7,7 +7,17 @@ const p = await b.newPage({ viewport:{width:460,height:950}, deviceScaleFactor:2
 const errs = []; p.on('pageerror', e => errs.push(e.message));
 
 await p.goto('http://127.0.0.1:4173/', { waitUntil:'networkidle' });
-await p.evaluate(()=>localStorage.setItem('velour.v1', JSON.stringify({onboarded:true, balance:4000, bet:20})));
+await p.evaluate(() =>
+  localStorage.setItem(
+    'velour.v2',
+    JSON.stringify({
+      onboarded: true,
+      currency: 'GC',
+      wallet: { gc: 4_000_000, sc: 40, scPlaythrough: 0 },
+      bets: { GC: 20000, SC: 1 },
+    }),
+  ),
+);
 await p.reload({waitUntil:'networkidle'});
 await p.waitForTimeout(900);
 

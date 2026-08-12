@@ -1,18 +1,20 @@
 import { useState } from 'react';
 import { useStore } from '../state/store';
-import { duration, money, tierOf, type Limits } from '../engine/economy';
+import { duration, tierOf, usd, type Limits } from '../engine/economy';
+import { fmt } from '../engine/currency';
+import { CurrencyToggle } from '../components/CurrencyToggle';
 import { Odometer, Row, Sheet } from '../components/bits';
 import { sfx } from '../juice/audio';
 import { haptic } from '../juice/haptics';
 
-const DEPOSIT_STEPS = [50, 100, 250, 500, 1000, 2500];
-const LOSS_STEPS = [25, 50, 100, 300, 600, 1500];
+const SPEND_STEPS = [10, 25, 50, 100, 250, 500];
+const LOSS_STEPS = [10, 25, 50, 100, 250, 500];
 const CHECK_STEPS = [15, 30, 60, 120];
 
-type Editing = 'deposit' | 'loss' | 'check' | null;
+type Editing = 'spend' | 'loss' | 'check' | null;
 
 export function Account() {
-  const { s, d, go, toast } = useStore();
+  const { s, d, go, toast, money, bal } = useStore();
   const [editing, setEditing] = useState<Editing>(null);
   const [breakOpen, setBreakOpen] = useState(false);
   const tier = tierOf(s.points);
@@ -49,9 +51,16 @@ export function Account() {
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-          <button className="card" style={{ textAlign: 'left' }} onClick={() => go('cashier')}>
-            <div style={{ fontSize: 11, color: 'var(--t3)', marginBottom: 5 }}>Balance</div>
-            <Odometer className="num" value={s.balance} style={{ fontSize: 20, fontWeight: 800 }} />
+          <button className="card" style={{ textAlign: 'left' }} onClick={() => go('store')}>
+            <div style={{ fontSize: 11, color: 'var(--t3)', marginBottom: 5 }}>
+              Balance · {s.currency}
+            </div>
+            <Odometer
+              className="num"
+              value={bal}
+              format={money}
+              style={{ fontSize: 20, fontWeight: 800 }}
+            />
           </button>
           <div className="card">
             <div style={{ fontSize: 11, color: 'var(--t3)', marginBottom: 5 }}>Session</div>
@@ -88,20 +97,27 @@ export function Account() {
           </div>
         </div>
 
+        <div style={{ marginBottom: 22 }}>
+          <div className="eyebrow" style={{ marginBottom: 10 }}>
+            Coin mode
+          </div>
+          <CurrencyToggle />
+        </div>
+
         <div className="eyebrow" style={{ marginBottom: 10 }}>
           Play limits
         </div>
         <div className="list" style={{ marginBottom: 12 }}>
           <Row
-            title="Weekly deposit limit"
-            sub={`${money(s.depositedThisWeek)} used`}
-            right={<Val>{money(s.limits.depositWeekly)}</Val>}
-            onClick={() => setEditing('deposit')}
+            title="Weekly spend limit"
+            sub={`Real money in the store · ${usd(s.spentThisWeek)} used`}
+            right={<Val>{usd(s.limits.spendWeekly)}</Val>}
+            onClick={() => setEditing('spend')}
           />
           <Row
-            title="Weekly loss limit"
-            sub={`${money(s.lossThisWeek)} used · play pauses at the cap`}
-            right={<Val>{money(s.limits.lossWeekly)}</Val>}
+            title="Weekly Sweeps loss limit"
+            sub={`${fmt('SC', s.scLossThisWeek)} used · Sweeps play pauses at the cap`}
+            right={<Val>{fmt('SC', s.limits.scLossWeekly)}</Val>}
             onClick={() => setEditing('loss')}
           />
           <Row
@@ -135,8 +151,13 @@ export function Account() {
           General
         </div>
         <div className="list" style={{ marginBottom: 22 }}>
-          <Row title="Payment methods" sub="2 saved" right={<Chev />} onClick={() => go('cashier')} />
-          <Row title="Transaction history" right={<Chev />} onClick={() => go('withdraw')} />
+          <Row title="Coin store" sub="Gold packs" right={<Chev />} onClick={() => go('store')} />
+          <Row
+            title="Sweeps & redemption"
+            sub={s.verified ? 'Verified' : 'Verification needed to redeem'}
+            right={<Chev />}
+            onClick={() => go('redeem')}
+          />
           <Row
             title="Sound"
             sub="Synthesised in-app, no downloads"
@@ -175,10 +196,10 @@ export function Account() {
           />
           <Row
             title="Reset this demo"
-            sub="Clears the saved play-money balance"
+            sub="Clears the saved wallet and history"
             right={<Chev />}
             onClick={() => {
-              localStorage.removeItem('velour.v1');
+              localStorage.removeItem('velour.v2');
               location.reload();
             }}
           />
@@ -193,12 +214,16 @@ export function Account() {
             lineHeight: 1.7,
           }}
         >
-          <span className="sim-badge">Play money · simulation</span>
+          <span className="sim-badge">Simulation · no payments</span>
           <br />
           <br />
-          Velour is a design prototype. No real money is accepted, held, wagered or paid out. The
-          game maths is real and measurable — see <code>scripts/tune.ts</code> — but the cashier is
-          not connected to anything.
+          Velour is a design prototype. No real money is accepted, held or paid out, and no prize is
+          ever actually redeemed. The game maths is real and measurable — see{' '}
+          <code>scripts/tune.ts</code> — but the store is not connected to a payment processor.
+          <br />
+          <br />
+          Gold Coins are for play only and have no prize value. Sweeps Coins are never for sale and
+          can always be obtained free.
           <br />
           <br />
           Gambling can be addictive. If it stops being fun, stop.
@@ -290,23 +315,23 @@ function LimitSheet({
   onClose,
   onApply,
 }: {
-  kind: 'deposit' | 'loss' | 'check';
+  kind: 'spend' | 'loss' | 'check';
   limits: Limits;
   onClose: () => void;
   onApply: (next: Limits, tightening: boolean) => void;
 }) {
   const meta = {
-    deposit: {
-      title: 'Weekly deposit limit',
-      steps: DEPOSIT_STEPS,
-      current: limits.depositWeekly,
-      fmt: (v: number) => money(v),
+    spend: {
+      title: 'Weekly spend limit',
+      steps: SPEND_STEPS,
+      current: limits.spendWeekly,
+      fmt: (v: number) => usd(v),
     },
     loss: {
-      title: 'Weekly loss limit',
+      title: 'Weekly Sweeps loss limit',
       steps: LOSS_STEPS,
-      current: limits.lossWeekly,
-      fmt: (v: number) => money(v),
+      current: limits.scLossWeekly,
+      fmt: (v: number) => fmt('SC', v),
     },
     check: {
       title: 'Reality check',
@@ -339,10 +364,10 @@ function LimitSheet({
               onClick={() => {
                 if (on) return onClose();
                 const next: Limits =
-                  kind === 'deposit'
-                    ? { ...limits, depositWeekly: v }
+                  kind === 'spend'
+                    ? { ...limits, spendWeekly: v }
                     : kind === 'loss'
-                      ? { ...limits, lossWeekly: v }
+                      ? { ...limits, scLossWeekly: v }
                       : { ...limits, realityCheckMin: v };
                 onApply(next, tightening);
               }}

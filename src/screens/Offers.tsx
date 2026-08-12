@@ -1,19 +1,20 @@
 import { useStore } from '../state/store';
-import { money } from '../engine/economy';
+import { fmt } from '../engine/currency';
 import { Meter } from '../components/bits';
 import { sfx } from '../juice/audio';
 import { haptic } from '../juice/haptics';
 
 export function Offers() {
   const { s, d, go, toast } = useStore();
-  const wagerPct = Math.min(1, s.wagered / s.wagerTarget);
+  const playthroughLeft = s.wallet.scPlaythrough;
+  const wagerPct = s.scAwarded > 0 ? 1 - playthroughLeft / s.scAwarded : 1;
 
   const offers = [
     {
       id: 'tourney',
       mark: '★',
       title: 'Ascent tournament',
-      sub: '$25,000 prize pool · ends Sunday · ranked by best multiplier held',
+      sub: '25,000 SC prize pool · ends Sunday · ranked by best multiplier held',
       cta: 'Join',
       bg: 'linear-gradient(150deg,#5A3A12,#1E1408)',
       go: () => {
@@ -25,7 +26,7 @@ export function Offers() {
       id: 'refer',
       mark: '♦',
       title: 'Refer a friend',
-      sub: '$50 when they deposit and wager $100',
+      sub: '25 SC free when they join and play through their first pack',
       cta: 'Invite',
       bg: 'linear-gradient(150deg,#123A2C,#08170F)',
       go: () => toast('Invite link copied'),
@@ -64,12 +65,13 @@ export function Offers() {
               Weekend reload
             </div>
             <div className="serif" style={{ fontSize: 36, lineHeight: 1.05, marginBottom: 8 }}>
-              100% up to $500
-              <br />+ 120 midnight spins
+              3× Gold
+              <br />on your first pack
             </div>
             <div style={{ fontSize: 12, color: 'var(--t2)', lineHeight: 1.5, marginBottom: 16 }}>
-              Min deposit $20. Bonus carries 25× wagering and is held separately from your cash
-              balance — your own money stays withdrawable at any time.
+              Any pack, once. Gold is for play and has no prize value. The free Sweeps that comes
+              with a pack is never multiplied and never sold — and you can get Sweeps free without
+              buying anything at all.
             </div>
             <button
               className="btn btn-primary"
@@ -77,10 +79,10 @@ export function Offers() {
               onClick={() => {
                 sfx.press();
                 haptic.tap();
-                go('cashier');
+                go('store');
               }}
             >
-              Opt in &amp; deposit
+              Open the store
             </button>
           </div>
         </div>
@@ -94,12 +96,15 @@ export function Offers() {
               marginBottom: 12,
             }}
           >
-            <div style={{ fontSize: 15, fontWeight: 700 }}>Active bonus</div>
-            <div className="num" style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 700 }}>
-              {money(s.bonusLocked)} locked
+            <div style={{ fontSize: 15, fontWeight: 700 }}>Sweeps playthrough</div>
+            <div
+              className="num"
+              style={{ fontSize: 12, color: 'var(--sweeps-hi)', fontWeight: 700 }}
+            >
+              {fmt('SC', playthroughLeft)} to go
             </div>
           </div>
-          <Meter pct={wagerPct} />
+          <Meter pct={wagerPct} sweeps />
           <div
             style={{
               display: 'flex',
@@ -110,7 +115,8 @@ export function Offers() {
             }}
           >
             <span className="num">
-              {money(s.wagered)} of {money(s.wagerTarget)} wagered
+              {fmt('SC', Math.max(0, s.scAwarded - playthroughLeft))} of {fmt('SC', s.scAwarded)}{' '}
+              played through
             </span>
             <span className="num">{Math.round(wagerPct * 100)}%</span>
           </div>
@@ -168,8 +174,9 @@ export function Offers() {
       </div>
 
       <div className="rg-foot">
-        Bonus terms in plain words: wagering counts your stakes, not your wins. If you would rather
-        keep it simple, decline the bonus and your deposit stays instantly withdrawable.
+        In plain words: free Sweeps must be wagered once before it can be redeemed, and every
+        Sweeps you stake counts toward that — win or lose. Gold never needs playing through because
+        Gold can never be redeemed.
       </div>
     </div>
   );

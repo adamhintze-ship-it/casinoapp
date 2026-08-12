@@ -104,17 +104,27 @@ export const JACKPOT_CONTRIB = 0.008;
 
 /* ---------- session limits ---------------------------------- */
 
+/**
+ * In a sweepstakes app the only control that touches real money
+ * is the purchase limit. Gold is bought and has no cash-out
+ * value, so once a purchase has cleared the spend cap, gating
+ * how fast the player then spins it is theatre — the money is
+ * already gone. Sweeps is different: it carries prize value, so
+ * it gets a genuine weekly loss cap on top.
+ */
 export interface Limits {
-  depositWeekly: number;
-  lossWeekly: number;
+  /** Real money, USD, per week, in the store. */
+  spendWeekly: number;
+  /** Net Sweeps lost per week before play is paused. */
+  scLossWeekly: number;
   realityCheckMin: number;
   /** epoch ms; play is blocked until then */
   breakUntil: number | null;
 }
 
 export const DEFAULT_LIMITS: Limits = {
-  depositWeekly: 500,
-  lossWeekly: 300,
+  spendWeekly: 100,
+  scLossWeekly: 100,
   realityCheckMin: 60,
   breakUntil: null,
 };
@@ -123,7 +133,7 @@ export type LimitBlock =
   | { ok: true }
   | { ok: false; reason: 'break'; until: number }
   | { ok: false; reason: 'loss'; used: number; cap: number }
-  | { ok: false; reason: 'deposit'; used: number; cap: number }
+  | { ok: false; reason: 'spend'; used: number; cap: number }
   | { ok: false; reason: 'funds' };
 
 /**
@@ -136,39 +146,38 @@ export const LOOSEN_DELAY_MS = 24 * 60 * 60 * 1000;
 export function canStake(
   bet: number,
   balance: number,
-  lossThisWeek: number,
+  isSweeps: boolean,
+  scLossThisWeek: number,
   limits: Limits,
   now: number,
 ): LimitBlock {
   if (limits.breakUntil && now < limits.breakUntil) {
     return { ok: false, reason: 'break', until: limits.breakUntil };
   }
-  if (lossThisWeek >= limits.lossWeekly) {
-    return { ok: false, reason: 'loss', used: lossThisWeek, cap: limits.lossWeekly };
+  if (isSweeps && scLossThisWeek >= limits.scLossWeekly) {
+    return { ok: false, reason: 'loss', used: scLossThisWeek, cap: limits.scLossWeekly };
   }
   if (balance < bet) return { ok: false, reason: 'funds' };
   return { ok: true };
 }
 
-export function canDeposit(
-  amount: number,
-  depositedThisWeek: number,
+export function canSpend(
+  usd: number,
+  spentThisWeek: number,
   limits: Limits,
   now: number,
 ): LimitBlock {
   if (limits.breakUntil && now < limits.breakUntil) {
     return { ok: false, reason: 'break', until: limits.breakUntil };
   }
-  if (depositedThisWeek + amount > limits.depositWeekly) {
-    return {
-      ok: false,
-      reason: 'deposit',
-      used: depositedThisWeek,
-      cap: limits.depositWeekly,
-    };
+  if (spentThisWeek + usd > limits.spendWeekly) {
+    return { ok: false, reason: 'spend', used: spentThisWeek, cap: limits.spendWeekly };
   }
   return { ok: true };
 }
+
+export const usd = (n: number): string =>
+  '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /* ---------- formatting -------------------------------------- */
 

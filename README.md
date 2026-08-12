@@ -3,9 +3,9 @@
 A mobile casino client built from the `Mobile casino app design` handoff. React + TypeScript + Vite,
 no runtime dependencies beyond React, no image or audio assets.
 
-> **Play money only.** Nothing here accepts, holds, wagers or pays out real money. The cashier is a
-> UI with no payment processor behind it. The *game maths*, however, is real and measurable — see
-> [Honest maths](#honest-maths).
+> **Simulation.** Nothing here accepts, holds or pays out real money — the store has no payment
+> processor and no prize is ever really redeemed. The *game maths* and the *economy rules*, however,
+> are real and measurable — see [Honest maths](#honest-maths) and [The economy](#the-economy).
 
 ```bash
 npm install
@@ -13,6 +13,11 @@ npm run dev        # http://127.0.0.1:5173
 npm run build
 npm run sim        # Monte-Carlo every game engine and print measured RTP
 npx tsx scripts/tune.ts   # exact closed-form RTP solver for the slot
+
+# against a running `npm run preview`:
+node scripts/economy.mjs  # 14 sweepstakes invariants, end to end in Chromium
+node scripts/verify.mjs   # asserts HEAT escalates through all four bands, then decays
+node scripts/shots.mjs    # captures every screen
 ```
 
 ---
@@ -66,7 +71,41 @@ HMAC are implemented synchronously in `src/engine/rng.ts` so the verifier needs 
 That curve gives a **flat 99.00% return at every cash-out target** — holding for 50× is neither
 better nor worse than taking 1.5×, just louder. The panel says that too.
 
-### 3. Everything else that makes it feel expensive
+### 3. The economy
+
+Velour runs the **US dual-currency sweepstakes model** — the structure behind every social casino
+in the US App Store, and the reason they can take money without a gambling licence in most states.
+
+| | **Gold — GC** | **Sweeps — SC** |
+|---|---|---|
+| how you get it | bought in packs, or free | **never sold** — free only |
+| what it's for | play | play |
+| prize value | none, ever | 1 SC ≈ $1, redeemable |
+| playthrough | none | 1× before redeeming |
+
+Players are sold Gold. Sweeps rides along free with every pack, from the daily bonus, or by postal
+request. That free attachment *is* the mechanism — sell the Sweeps and it stops being a sweepstakes.
+
+Blurring the two currencies is the single most common dark pattern in this category, so the build
+works to keep them legible:
+
+- **Gold follows the heat accent; Sweeps is pinned to green and never shifts.** The currency that
+  carries prize value always looks like itself.
+- Separate balances, separate bet ladders (they differ by 10,000×), an explicit mode switch.
+- "Redeemable now" never counts Sweeps that hasn't been played through — the headline figure is the
+  one you can actually take.
+- The **free route is linked from the store**, next to the packs, not buried in terms.
+- The first-purchase offer multiplies **Gold only**. Sweeps is never multiplied, because Sweeps is
+  never sold.
+- The "% more Gold per dollar" label compares each tier against the smallest pack *in the same offer
+  state*. Comparing a tripled first-purchase rate against the untripled baseline would print a big
+  positive on every row — a value claim that isn't true.
+
+`scripts/economy.mjs` drives the whole loop in Chromium and asserts 14 invariants, including that
+Gold play can never satisfy Sweeps playthrough, that redemption never touches Gold, and that the
+weekly spend cap actually blocks an over-cap purchase.
+
+### 4. Everything else that makes it feel expensive
 
 - **Synthesised audio** (`src/juice/audio.ts`) — oscillators and shaped noise, no files. Reel stops
   climb in pitch across the five reels; the win fanfare adds chord tones as the tier escalates;
@@ -109,8 +148,11 @@ already exists, and never appears to decide anything while it is running.
 
 These are wired to the game loop, not decorative:
 
-- **Weekly loss limit** — staking is blocked at the cap, in all three games.
-- **Weekly deposit limit** — enforced in the cashier.
+- **Weekly spend limit (USD)** — hard-gates the store. In a sweepstakes app this is the only control
+  that touches real money: Gold is bought and has no cash-out value, so once a purchase clears the
+  cap, throttling how fast the player then spins it is theatre — the money is already gone.
+- **Weekly Sweeps loss limit** — Sweeps *does* carry prize value, so it gets a genuine cap on top;
+  staking is blocked in all three games when it's reached.
 - **Tighten now, loosen in 24 hours.** A limit that can be removed in the moment you most want to
   remove it is not a limit.
 - **Reality check** — full-screen, shows the real net figure, offers stopping first.
@@ -130,16 +172,19 @@ src/
     ascent.ts    provably-fair crash curve + ambient table
     roulette.ts  European wheel, bet definitions, settlement
     economy.ts   heat, bands, club tiers, limit gates, formatting
+    currency.ts  GC/SC model, packs, playthrough, redemption, free entry
   juice/       audio.ts · haptics.ts · embers.ts
   state/       store.tsx (reducer + persistence + heat loop)
   styles/      tokens.css (the heat ramp) · base · anim · ui · games
   screens/     11 screens + reality check + break lock
-  components/  Frame · TabBar · HeatRail · bits
+               (Store = revenue surface, Redeem = prizes + free entry)
+  components/  Frame · TabBar · HeatRail · CurrencyToggle · bits
 scripts/
   simulate.ts  Monte-Carlo all three engines
   tune.ts      exact RTP solver + paytable search
   shots.mjs    drives the app in Chromium, captures every screen
   verify.mjs   asserts the heat system escalates and decays
+  economy.mjs  asserts the 14 sweepstakes invariants end to end
 ```
 
 ## Notes
@@ -150,5 +195,9 @@ scripts/
   needs explicit `width/height: 100%`, and its ResizeObserver watches the **parent** — pointing it at
   the canvas makes `canvas.width = rect.width * dpr` feed back into layout and double every frame
   until it hits Chromium's 33.5M-pixel clamp and renders as a solid white box.
-- State persists to `localStorage` under `velour.v1`. Account → *Reset this demo* clears it.
+- State persists to `localStorage` under `velour.v2`. Account → *Reset this demo* clears it.
+- `scripts/economy.mjs` seeds state by writing `localStorage` and reloading, then **verifies the
+  patch survived**. The app saves on every state change, so a game timer still in flight from a
+  previous step can write the old wallet back over the seed in the moment before the reload — write
+  once and hope, and the harness silently tests the wrong state.
 - Respects `prefers-reduced-motion`: animations collapse and the ember field stops spawning.

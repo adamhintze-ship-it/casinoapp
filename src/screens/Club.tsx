@@ -1,5 +1,5 @@
 import { useStore } from '../state/store';
-import { bandOf, money, nextTier, tierOf, tierProgress, TIERS } from '../engine/economy';
+import { bandOf, nextTier, tierOf, tierProgress, TIERS } from '../engine/economy';
 import { Meter } from '../components/bits';
 import { HeatRail } from '../components/HeatRail';
 import { sfx } from '../juice/audio';
@@ -7,8 +7,8 @@ import { haptic } from '../juice/haptics';
 
 const PERKS = [
   { id: 'cb', title: 'Cashback boost', sub: 'Lift weekly cashback by 0.6% for 7 days', pts: 2500 },
-  { id: 'bc', title: '$25 bonus cash', sub: 'No wagering requirement', pts: 1200 },
-  { id: 'fs', title: '50 midnight spins', sub: 'On Gilded Ember at $0.20', pts: 800 },
+  { id: 'bc', title: '5 SC free', sub: 'Playthrough applies, as with any free Sweeps', pts: 1200 },
+  { id: 'fs', title: '50 midnight spins', sub: 'On Gilded Ember at 2,000 GC', pts: 800 },
   { id: 'host', title: 'Named host line', sub: 'Platinum tier required', pts: null as number | null },
 ];
 
@@ -114,18 +114,18 @@ export function Club() {
             }}
             onClick={() => {
               if (s.cashbackReady <= 0) return toast('Next cashback lands Monday');
-              const amt = s.cashbackReady;
+              const amt = s.cashbackReady * 1000;
               d({ t: 'claimCashback' });
               sfx.deposit();
               haptic.win();
-              toast(`${money(amt)} cashback added`);
+              toast(`${amt.toLocaleString('en-US')} GC cashback added`);
             }}
           >
             <div className="serif" style={{ fontSize: 30, color: 'var(--accent-hi)' }}>
-              {money(s.cashbackReady)}
+              {(s.cashbackReady * 1000).toLocaleString('en-US')}
             </div>
             <div style={{ fontSize: 11.5, color: 'var(--t3)', marginTop: 3 }}>
-              {s.cashbackReady > 0 ? 'Ready to claim' : 'Claimed'}
+              {s.cashbackReady > 0 ? 'Gold cashback ready' : 'Claimed'}
             </div>
           </button>
         </div>
@@ -148,7 +148,7 @@ export function Club() {
                     return toast(
                       `Need ${(p.pts! - s.points).toLocaleString('en-US')} more points`,
                     );
-                  d({ t: 'redeemPerk', id: p.id, cost: p.pts!, label: p.title });
+                  d({ t: 'redeemPerk', id: p.id, cost: p.pts! });
                   sfx.win('nice');
                   haptic.win();
                   toast(`${p.title} redeemed`);
@@ -218,7 +218,8 @@ export function Club() {
       </div>
 
       <div className="rg-foot">
-        Cashback is paid on net losses, not turnover. It is a refund, not a reason to keep playing.
+        Cashback is paid in Gold on net losses, not turnover. Gold has no prize value — cashback is
+        a refund of play time, not of money.
       </div>
     </div>
   );

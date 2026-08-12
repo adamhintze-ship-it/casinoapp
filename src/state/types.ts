@@ -1,4 +1,5 @@
 import type { Limits } from '../engine/economy';
+import type { Currency, Wallet } from '../engine/currency';
 
 export type Screen =
   | 'onboard'
@@ -9,17 +10,19 @@ export type Screen =
   | 'live'
   | 'offers'
   | 'club'
-  | 'cashier'
-  | 'withdraw'
+  | 'store'
+  | 'redeem'
   | 'account';
 
 export const TAB_SCREENS: Screen[] = ['lobby', 'browse', 'offers', 'club', 'account'];
 
 export interface Txn {
   id: string;
-  kind: 'deposit' | 'withdraw' | 'cashback' | 'bonus';
+  kind: 'purchase' | 'redeem' | 'cashback' | 'bonus' | 'amoe';
   label: string;
+  /** Signed amount in the currency named by `unit`. */
   amount: number;
+  unit: Currency | 'USD';
   at: number;
 }
 
@@ -29,13 +32,13 @@ export interface State {
   screen: Screen;
   prev: Screen;
 
-  balance: number;
-  /** Bonus funds still locked behind wagering. */
-  bonusLocked: number;
-  wagered: number;
-  wagerTarget: number;
+  wallet: Wallet;
+  currency: Currency;
+  /** Bet size is remembered per currency — the ladders differ by 10,000x. */
+  bets: Record<Currency, number>;
+  /** Total Sweeps ever awarded, for playthrough progress display. */
+  scAwarded: number;
 
-  bet: number;
   points: number;
   heat: number;
   band: string;
@@ -46,9 +49,14 @@ export interface State {
 
   limits: Limits;
   pendingLimits: { limits: Limits; at: number } | null;
-  depositedThisWeek: number;
-  lossThisWeek: number;
+  /** Real money spent in the store this week, USD. */
+  spentThisWeek: number;
+  /** Net Sweeps lost this week — the only wagering with prize value. */
+  scLossThisWeek: number;
   netThisSession: number;
+
+  firstPurchaseUsed: boolean;
+  verified: boolean;
 
   sessionStart: number;
   lastRealityCheck: number;
@@ -61,8 +69,8 @@ export interface State {
   prevServerSeed: string | null;
 
   streak: number;
-  lastPlayDay: string;
   dailyClaimed: string | null;
+  amoeClaimed: string | null;
   claimedPerks: string[];
   cashbackReady: number;
 
@@ -80,15 +88,18 @@ export type Action =
   | { t: 'hydrate'; state: Partial<State> }
   | { t: 'go'; screen: Screen }
   | { t: 'onboarded' }
+  | { t: 'currency'; value: Currency }
   | { t: 'bet'; value: number }
   | { t: 'stake'; amount: number; free?: boolean }
-  | { t: 'settle'; win: number; bet: number }
+  | { t: 'settle'; win: number }
+  | { t: 'refund'; amount: number }
   | { t: 'heat'; value: number }
   | { t: 'jackpotTick'; by: number }
   | { t: 'freeSpins'; add: number }
   | { t: 'useFreeSpin' }
-  | { t: 'deposit'; amount: number; bonus: number }
-  | { t: 'withdraw'; amount: number }
+  | { t: 'purchase'; packId: string; usd: number; gc: number; sc: number }
+  | { t: 'redeem'; sc: number }
+  | { t: 'verify' }
   | { t: 'toast'; msg: string }
   | { t: 'clearToast' }
   | { t: 'setLimits'; limits: Limits; immediate: boolean }
@@ -97,8 +108,9 @@ export type Action =
   | { t: 'realityCheck'; due: boolean }
   | { t: 'ackReality' }
   | { t: 'claimCashback' }
-  | { t: 'redeemPerk'; id: string; cost: number; label: string }
-  | { t: 'claimDaily'; amount: number }
+  | { t: 'redeemPerk'; id: string; cost: number }
+  | { t: 'claimDaily'; gc: number; sc: number }
+  | { t: 'claimAmoe'; sc: number }
   | { t: 'rotateSeed'; server: string; hash: string }
   | { t: 'clientSeed'; value: string }
   | { t: 'nonce' }

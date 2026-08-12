@@ -6,20 +6,26 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { BETS, pocketColor, settle, spinWheel, type BetKey } from '../engine/roulette';
 import { systemRng } from '../engine/rng';
-import { canStake, money } from '../engine/economy';
+import { canStake } from '../engine/economy';
+import { CHIP_LADDER } from '../engine/currency';
 import { sfx } from '../juice/audio';
 import { haptic } from '../juice/haptics';
 import { Odometer } from '../components/bits';
+import { CurrencyToggle } from '../components/CurrencyToggle';
 
 type Phase = 'bet' | 'spin' | 'result';
 
 const BET_SECONDS = 15;
-const CHIPS = [
-  { v: 5, bg: 'linear-gradient(180deg,#2B4E8C,#16233F)', fg: '#F5F1E8' },
-  { v: 25, bg: 'linear-gradient(180deg,#1E5B3E,#0F3524)', fg: '#F5F1E8' },
-  { v: 100, bg: 'linear-gradient(180deg,#8E1F2B,#4A0F16)', fg: '#F5F1E8' },
-  { v: 500, bg: 'linear-gradient(180deg,#F0DCAE,#B98C36)', fg: '#1A1008' },
+const CHIP_SKINS = [
+  { bg: 'linear-gradient(180deg,#2B4E8C,#16233F)', fg: '#F5F1E8' },
+  { bg: 'linear-gradient(180deg,#1E5B3E,#0F3524)', fg: '#F5F1E8' },
+  { bg: 'linear-gradient(180deg,#8E1F2B,#4A0F16)', fg: '#F5F1E8' },
+  { bg: 'linear-gradient(180deg,#F0DCAE,#B98C36)', fg: '#1A1008' },
 ];
+
+/** Chip face: Gold gets k-notation so four digits still fit. */
+const chipFace = (v: number, sc: boolean) =>
+  sc ? '$' + v : v >= 1000 ? Math.round(v / 1000) + 'k' : String(v);
 
 const GRID: { key: BetKey; h: number; fs: number; bg: string; border?: string }[] = [
   { key: 'red', h: 56, fs: 14, bg: 'linear-gradient(180deg,#8E1F2B,#5C1119)' },
@@ -43,7 +49,17 @@ const SEATS = [
 
 /** Other seats at the table. Ambience only — their bets are not
     counterparties to yours and do not touch the wheel. */
-function TableActivity({ phase, num }: { phase: Phase; num: number }) {
+function TableActivity({
+  phase,
+  num,
+  scale,
+  face,
+}: {
+  phase: Phase;
+  num: number;
+  scale: number;
+  face: (v: number) => string;
+}) {
   const [rows, setRows] = useState<{ who: string; bet: string; amt: number }[]>([]);
 
   useEffect(() => {
@@ -51,7 +67,7 @@ function TableActivity({ phase, num }: { phase: Phase; num: number }) {
     const iv = setInterval(() => {
       const who = SEATS[Math.floor(rng() * SEATS.length)]!;
       const def = BETS[Math.floor(rng() * BETS.length)]!;
-      const amt = [5, 10, 25, 50, 100, 250][Math.floor(rng() * 6)]!;
+      const amt = [5, 10, 25, 50, 100, 250][Math.floor(rng() * 6)]! * scale;
       setRows((r) => [{ who, bet: def.label, amt }, ...r].slice(0, 3));
     }, 1100);
     return () => clearInterval(iv);
@@ -108,7 +124,7 @@ function TableActivity({ phase, num }: { phase: Phase; num: number }) {
             </span>
             <span style={{ color: 'var(--t3)' }}>{r.bet}</span>
             <span className="num" style={{ color: 'var(--accent-hi)', fontWeight: 800 }}>
-              ${r.amt}
+              {face(r.amt)}
             </span>
           </div>
         ))
@@ -122,10 +138,11 @@ function TableActivity({ phase, num }: { phase: Phase; num: number }) {
 }
 
 export function LiveRoulette() {
-  const { s, d, go, toast, bump } = useStore();
+  const { s, d, go, toast, bump, bal, money } = useStore();
+  const CHIPS = CHIP_LADDER[s.currency].map((v, i) => ({ v, ...CHIP_SKINS[i]! }));
   const [phase, setPhase] = useState<Phase>('bet');
   const [left, setLeft] = useState(BET_SECONDS);
-  const [chip, setChip] = useState(25);
+  const [chip, setChip] = useState(() => CHIP_LADDER[s.currency][1]!);
   const [bets, setBets] = useState<Partial<Record<BetKey, number>>>({});
   const [num, setNum] = useState(32);
   const [payout, setPayout] = useState<number | null>(null);
@@ -136,6 +153,11 @@ export function LiveRoulette() {
   useEffect(() => {
     betsRef.current = bets;
   }, [bets]);
+  // Chip denominations differ by 5,000x between the modes.
+  useEffect(() => {
+    setChip(CHIP_LADDER[s.currency][1]!);
+    setBets({});
+  }, [s.currency]);
 
   const clear = () => {
     timers.current.forEach((t) => {
@@ -171,7 +193,7 @@ export function LiveRoulette() {
         if (staked > 0) {
           bump(staked, won);
           if (won > 0) {
-            d({ t: 'settle', win: won, bet: staked });
+            d({ t: 'settle', win: won });
             sfx.win(won > staked * 8 ? 'big' : 'nice');
             haptic.win();
           } else {
@@ -210,15 +232,22 @@ export function LiveRoulette() {
 
   const place = (k: BetKey) => {
     if (phase !== 'bet') return;
-    const gate = canStake(chip, s.balance, s.lossThisWeek, s.limits, Date.now());
+    const gate = canStake(
+      chip,
+      bal,
+      s.currency === 'SC',
+      s.scLossThisWeek,
+      s.limits,
+      Date.now(),
+    );
     if (!gate.ok) {
       sfx.error();
       haptic.error();
       if (gate.reason === 'funds') {
-        toast('Not enough balance for that chip.');
-        go('cashier');
+        toast(`Not enough ${s.currency} for that chip.`);
+        go('store');
       } else if (gate.reason === 'loss') {
-        toast(`Weekly loss limit reached (${money(gate.cap)}).`);
+        toast(`Weekly Sweeps loss limit reached (${money(gate.cap)}).`);
       }
       return;
     }
@@ -230,7 +259,7 @@ export function LiveRoulette() {
 
   const clearBets = () => {
     if (phase !== 'bet' || totalStaked === 0) return;
-    d({ t: 'settle', win: totalStaked, bet: 0 });
+    d({ t: 'refund', amount: totalStaked });
     setBets({});
     sfx.tap();
   };
@@ -300,7 +329,11 @@ export function LiveRoulette() {
         </div>
       </div>
 
-      <div style={{ padding: '16px 18px 0' }}>
+      <div style={{ padding: '14px 18px 0' }}>
+        <CurrencyToggle compact />
+      </div>
+
+      <div style={{ padding: '14px 18px 0' }}>
         <div className="hist-row">
           {history.map((n, i) => (
             <span
@@ -363,14 +396,19 @@ export function LiveRoulette() {
                 }}
               >
                 {label(c.key)}
-                {stake ? <span className="stake">${stake}</span> : null}
+                {stake ? <span className="stake">{chipFace(stake, s.currency === 'SC')}</span> : null}
               </button>
             );
           })}
         </div>
       </div>
 
-      <TableActivity phase={phase} num={num} />
+      <TableActivity
+        phase={phase}
+        num={num}
+        scale={s.currency === 'GC' ? 1000 : 1}
+        face={(v) => chipFace(v, s.currency === 'SC')}
+      />
 
       <div style={{ flex: 1, minHeight: 10 }} />
 
@@ -386,7 +424,7 @@ export function LiveRoulette() {
               setChip(c.v);
             }}
           >
-            ${c.v}
+            {chipFace(c.v, s.currency === 'SC')}
           </button>
         ))}
         <span style={{ flex: 1 }} />
@@ -398,7 +436,7 @@ export function LiveRoulette() {
             {money(totalStaked)}
           </div>
           <div style={{ fontSize: 11, color: 'var(--t3)', marginTop: 2 }}>
-            Balance <Odometer value={s.balance} />
+            Balance <Odometer value={bal} format={money} />
           </div>
         </div>
       </div>

@@ -21,11 +21,17 @@ import {
   pointsFor,
   tierOf,
 } from '../engine/economy';
+import {
+  DEFAULT_BET,
+  PLAYTHROUGH_MULTIPLIER,
+  fmt,
+  type Currency,
+} from '../engine/currency';
 import type { Action, Screen, State, Txn } from './types';
 import { sfx } from '../juice/audio';
 import { haptic } from '../juice/haptics';
 
-const KEY = 'velour.v1';
+const KEY = 'velour.v2';
 
 const seed0 = randomHex(24);
 
@@ -35,25 +41,27 @@ const initial: State = {
   screen: 'onboard',
   prev: 'lobby',
 
-  balance: 1286,
-  bonusLocked: 140,
-  wagered: 2030,
-  wagerTarget: 3500,
+  wallet: { gc: 280_567, sc: 37.12, scPlaythrough: 12.4 },
+  currency: 'GC',
+  bets: { ...DEFAULT_BET },
+  scAwarded: 49.52,
 
-  bet: 2,
   points: 7240,
   heat: 0,
   band: 'cold',
-  jackpot: 1284902,
+  jackpot: 1_284_902,
 
   freeSpins: 0,
   freeSpinTotal: 0,
 
   limits: DEFAULT_LIMITS,
   pendingLimits: null,
-  depositedThisWeek: 180,
-  lossThisWeek: 95,
+  spentThisWeek: 0,
+  scLossThisWeek: 0,
   netThisSession: 0,
+
+  firstPurchaseUsed: false,
+  verified: false,
 
   sessionStart: Date.now(),
   lastRealityCheck: Date.now(),
@@ -66,15 +74,36 @@ const initial: State = {
   prevServerSeed: null,
 
   streak: 4,
-  lastPlayDay: '',
   dailyClaimed: null,
+  amoeClaimed: null,
   claimedPerks: [],
   cashbackReady: 88,
 
   txns: [
-    { id: 't1', kind: 'deposit', label: 'Deposit · Visa', amount: 100, at: Date.now() - 86400000 },
-    { id: 't2', kind: 'withdraw', label: 'Withdrawal · Visa', amount: -420, at: Date.now() - 777600000 },
-    { id: 't3', kind: 'cashback', label: 'Cashback · Gold', amount: 14.6, at: Date.now() - 864000000 },
+    {
+      id: 't1',
+      kind: 'purchase',
+      label: 'Gold pack · 55,000',
+      amount: -9.99,
+      unit: 'USD',
+      at: Date.now() - 86_400_000,
+    },
+    {
+      id: 't2',
+      kind: 'redeem',
+      label: 'Redeemed to Visa',
+      amount: -120,
+      unit: 'SC',
+      at: Date.now() - 777_600_000,
+    },
+    {
+      id: 't3',
+      kind: 'bonus',
+      label: 'Daily bonus · night 3',
+      amount: 0.6,
+      unit: 'SC',
+      at: Date.now() - 172_800_000,
+    },
   ],
   recentGames: ['midnight-velvet', 'the-ascent', 'lightning-roulette'],
 
@@ -85,7 +114,19 @@ const initial: State = {
   toastId: 0,
 };
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Balance of the currency currently in play. */
+export const activeBalance = (s: State): number =>
+  s.currency === 'GC' ? s.wallet.gc : s.wallet.sc;
+
+export const activeBet = (s: State): number => s.bets[s.currency];
+
+function credit(s: State, amount: number): State['wallet'] {
+  return s.currency === 'GC'
+    ? { ...s.wallet, gc: r2(s.wallet.gc + amount) }
+    : { ...s.wallet, sc: r2(s.wallet.sc + amount) };
+}
 
 function reducer(s: State, a: Action): State {
   switch (a.t) {
@@ -99,34 +140,47 @@ function reducer(s: State, a: Action): State {
     case 'onboarded':
       return { ...s, onboarded: true, screen: 'lobby', prev: 'onboard' };
 
+    case 'currency':
+      return a.value === s.currency ? s : { ...s, currency: a.value, freeSpins: 0 };
+
     case 'bet':
-      return { ...s, bet: a.value };
+      return { ...s, bets: { ...s.bets, [s.currency]: a.value } };
 
     case 'stake': {
-      // A free spin costs nothing but still earns points.
       const cost = a.free ? 0 : a.amount;
+      const sweeps = s.currency === 'SC';
+      // Wagering Sweeps burns down the playthrough requirement.
+      const wallet = sweeps
+        ? {
+            ...s.wallet,
+            sc: r2(s.wallet.sc - cost),
+            scPlaythrough: r2(Math.max(0, s.wallet.scPlaythrough - a.amount)),
+          }
+        : { ...s.wallet, gc: r2(s.wallet.gc - cost) };
+
       return {
         ...s,
-        balance: round2(s.balance - cost),
-        points: s.points + pointsFor(a.amount, s.heat),
-        wagered: s.wagered + a.amount,
-        jackpot: s.jackpot + a.amount * JACKPOT_CONTRIB,
-        lossThisWeek: round2(s.lossThisWeek + cost),
-        netThisSession: round2(s.netThisSession - cost),
+        wallet,
+        points: s.points + pointsFor(sweeps ? a.amount * 100 : a.amount / 200, s.heat),
+        jackpot: s.jackpot + (sweeps ? a.amount * 40 : a.amount * JACKPOT_CONTRIB),
+        scLossThisWeek: sweeps ? r2(s.scLossThisWeek + cost) : s.scLossThisWeek,
+        netThisSession: r2(s.netThisSession - cost),
       };
     }
 
     case 'settle': {
       if (a.win <= 0) return s;
+      const sweeps = s.currency === 'SC';
       return {
         ...s,
-        balance: round2(s.balance + a.win),
-        // Winnings claw back against the weekly loss figure, so
-        // the cap tracks net position rather than turnover.
-        lossThisWeek: round2(Math.max(0, s.lossThisWeek - a.win)),
-        netThisSession: round2(s.netThisSession + a.win),
+        wallet: credit(s, a.win),
+        scLossThisWeek: sweeps ? r2(Math.max(0, s.scLossThisWeek - a.win)) : s.scLossThisWeek,
+        netThisSession: r2(s.netThisSession + a.win),
       };
     }
+
+    case 'refund':
+      return { ...s, wallet: credit(s, a.amount), netThisSession: r2(s.netThisSession + a.amount) };
 
     case 'heat': {
       const h = Math.max(0, Math.min(1, a.value));
@@ -149,38 +203,49 @@ function reducer(s: State, a: Action): State {
       return { ...s, freeSpins: left, freeSpinTotal: left === 0 ? 0 : s.freeSpinTotal };
     }
 
-    case 'deposit': {
+    case 'purchase': {
       const txn: Txn = {
-        id: 'd' + Date.now(),
-        kind: 'deposit',
-        label: 'Deposit · Visa',
-        amount: a.amount,
+        id: 'p' + Date.now(),
+        kind: 'purchase',
+        label: `Gold pack · ${a.gc.toLocaleString('en-US')}`,
+        amount: -a.usd,
+        unit: 'USD',
         at: Date.now(),
       };
       return {
         ...s,
-        balance: round2(s.balance + a.amount),
-        bonusLocked: round2(s.bonusLocked + a.bonus),
-        wagerTarget: a.bonus > 0 ? s.wagerTarget + a.bonus * 25 : s.wagerTarget,
-        depositedThisWeek: round2(s.depositedThisWeek + a.amount),
-        txns: [txn, ...s.txns].slice(0, 12),
+        wallet: {
+          gc: r2(s.wallet.gc + a.gc),
+          sc: r2(s.wallet.sc + a.sc),
+          // Free Sweeps arrive with a playthrough requirement.
+          scPlaythrough: r2(s.wallet.scPlaythrough + a.sc * PLAYTHROUGH_MULTIPLIER),
+        },
+        scAwarded: r2(s.scAwarded + a.sc),
+        spentThisWeek: r2(s.spentThisWeek + a.usd),
+        firstPurchaseUsed: true,
+        txns: [txn, ...s.txns].slice(0, 14),
       };
     }
 
-    case 'withdraw': {
+    case 'redeem': {
       const txn: Txn = {
-        id: 'w' + Date.now(),
-        kind: 'withdraw',
-        label: 'Withdrawal · Visa',
-        amount: -a.amount,
+        id: 'r' + Date.now(),
+        kind: 'redeem',
+        label: 'Redeemed to Visa ···· 4417',
+        amount: -a.sc,
+        unit: 'SC',
         at: Date.now(),
       };
       return {
         ...s,
-        balance: round2(s.balance - a.amount),
-        txns: [txn, ...s.txns].slice(0, 12),
+        wallet: { ...s.wallet, sc: r2(s.wallet.sc - a.sc) },
+        scAwarded: r2(Math.max(0, s.scAwarded - a.sc)),
+        txns: [txn, ...s.txns].slice(0, 14),
       };
     }
+
+    case 'verify':
+      return { ...s, verified: true };
 
     case 'toast':
       return { ...s, toast: a.msg, toastId: s.toastId + 1 };
@@ -194,9 +259,7 @@ function reducer(s: State, a: Action): State {
         : { ...s, pendingLimits: { limits: a.limits, at: Date.now() } };
 
     case 'applyPendingLimits':
-      return s.pendingLimits
-        ? { ...s, limits: s.pendingLimits.limits, pendingLimits: null }
-        : s;
+      return s.pendingLimits ? { ...s, limits: s.pendingLimits.limits, pendingLimits: null } : s;
 
     case 'takeBreak':
       return {
@@ -218,22 +281,19 @@ function reducer(s: State, a: Action): State {
         kind: 'cashback',
         label: 'Cashback · ' + tierOf(s.points).name,
         amount: s.cashbackReady,
+        unit: 'GC',
         at: Date.now(),
       };
       return {
         ...s,
-        balance: round2(s.balance + s.cashbackReady),
+        wallet: { ...s.wallet, gc: r2(s.wallet.gc + s.cashbackReady * 1000) },
         cashbackReady: 0,
-        txns: [txn, ...s.txns].slice(0, 12),
+        txns: [txn, ...s.txns].slice(0, 14),
       };
     }
 
     case 'redeemPerk':
-      return {
-        ...s,
-        points: s.points - a.cost,
-        claimedPerks: [...s.claimedPerks, a.id],
-      };
+      return { ...s, points: s.points - a.cost, claimedPerks: [...s.claimedPerks, a.id] };
 
     case 'claimDaily': {
       const day = new Date().toDateString();
@@ -241,16 +301,46 @@ function reducer(s: State, a: Action): State {
       const txn: Txn = {
         id: 'b' + Date.now(),
         kind: 'bonus',
-        label: `Nightly streak · day ${s.streak + 1}`,
-        amount: a.amount,
+        label: `Daily bonus · night ${s.streak + 1}`,
+        amount: a.sc,
+        unit: 'SC',
         at: Date.now(),
       };
       return {
         ...s,
-        balance: round2(s.balance + a.amount),
+        wallet: {
+          gc: r2(s.wallet.gc + a.gc),
+          sc: r2(s.wallet.sc + a.sc),
+          scPlaythrough: r2(s.wallet.scPlaythrough + a.sc * PLAYTHROUGH_MULTIPLIER),
+        },
+        scAwarded: r2(s.scAwarded + a.sc),
         dailyClaimed: day,
         streak: s.streak + 1,
-        txns: [txn, ...s.txns].slice(0, 12),
+        txns: [txn, ...s.txns].slice(0, 14),
+      };
+    }
+
+    case 'claimAmoe': {
+      const day = new Date().toDateString();
+      if (s.amoeClaimed === day) return s;
+      const txn: Txn = {
+        id: 'a' + Date.now(),
+        kind: 'amoe',
+        label: 'Postal request · free entry',
+        amount: a.sc,
+        unit: 'SC',
+        at: Date.now(),
+      };
+      return {
+        ...s,
+        wallet: {
+          ...s.wallet,
+          sc: r2(s.wallet.sc + a.sc),
+          scPlaythrough: r2(s.wallet.scPlaythrough + a.sc * PLAYTHROUGH_MULTIPLIER),
+        },
+        scAwarded: r2(s.scAwarded + a.sc),
+        amoeClaimed: day,
+        txns: [txn, ...s.txns].slice(0, 14),
       };
     }
 
@@ -298,10 +388,11 @@ function reducer(s: State, a: Action): State {
 /* ---------- persistence ------------------------------------- */
 
 const PERSIST: (keyof State)[] = [
-  'onboarded', 'balance', 'bonusLocked', 'wagered', 'wagerTarget', 'bet', 'points',
-  'jackpot', 'limits', 'depositedThisWeek', 'lossThisWeek', 'serverSeed',
-  'serverSeedHash', 'clientSeed', 'nonce', 'streak', 'dailyClaimed', 'claimedPerks',
-  'cashbackReady', 'txns', 'recentGames', 'sound', 'haptics', 'freeSpins',
+  'onboarded', 'wallet', 'currency', 'bets', 'scAwarded', 'points', 'jackpot',
+  'limits', 'spentThisWeek', 'scLossThisWeek', 'firstPurchaseUsed', 'verified',
+  'serverSeed', 'serverSeedHash', 'clientSeed', 'nonce', 'streak', 'dailyClaimed',
+  'amoeClaimed', 'claimedPerks', 'cashbackReady', 'txns', 'recentGames', 'sound',
+  'haptics', 'freeSpins',
 ];
 
 function load(): Partial<State> {
@@ -336,6 +427,13 @@ interface Api {
   d: React.Dispatch<Action>;
   go(screen: Screen): void;
   toast(msg: string): void;
+  /** Balance of the currency in play. */
+  bal: number;
+  /** Bet size for the currency in play. */
+  bet: number;
+  /** Format an amount in the currency in play. */
+  money(n: number): string;
+  setCurrency(c: Currency): void;
   /** Resolve a round: adds heat, fires band-up feedback. */
   bump(bet: number, win: number): void;
 }
@@ -348,18 +446,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const lastTick = useRef(Date.now());
   const bandRef = useRef('cold');
 
-  // hydrate once
   useEffect(() => {
     const saved = load();
     d({ t: 'hydrate', state: { ...saved, screen: saved.onboarded ? 'lobby' : 'onboard' } });
   }, []);
 
-  // persist
   useEffect(() => {
     if (s.ready) save(s);
   }, [s]);
 
-  // heat decay + jackpot drift + reality check, 4Hz
   useEffect(() => {
     const iv = setInterval(() => {
       const now = Date.now();
@@ -371,13 +466,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         heatRef.current = next;
         d({ t: 'heat', value: next });
       }
-
       d({ t: 'jackpotTick', by: Math.random() * 9 });
     }, 250);
     return () => clearInterval(iv);
   }, []);
 
-  // reality check timer
   useEffect(() => {
     if (!s.ready) return;
     const iv = setInterval(() => {
@@ -387,7 +480,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(iv);
   }, [s.ready, s.lastRealityCheck, s.limits.realityCheckMin, s.realityCheckDue]);
 
-  // pending (loosened) limits become active after the delay
   useEffect(() => {
     if (!s.pendingLimits) return;
     const wait = s.pendingLimits.at + 24 * 3600 * 1000 - Date.now();
@@ -395,48 +487,60 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(to);
   }, [s.pendingLimits]);
 
-  // auto-dismiss toasts
   useEffect(() => {
     if (!s.toast) return;
     const to = setTimeout(() => d({ t: 'clearToast' }), 2600);
     return () => clearTimeout(to);
   }, [s.toast, s.toastId]);
 
-  // push heat into CSS so the whole app reacts
   useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty('--heat', s.heat.toFixed(3));
     root.dataset.band = s.band;
-  }, [s.heat, s.band]);
+    root.dataset.currency = s.currency;
+  }, [s.heat, s.band, s.currency]);
 
-  const api = useMemo<Api>(
-    () => ({
+  const api = useMemo<Api>(() => {
+    const bal = activeBalance(s);
+    return {
       s,
       d,
+      bal,
+      bet: activeBet(s),
+      money: (n: number) => fmt(s.currency, n),
       go: (screen) => d({ t: 'go', screen }),
       toast: (msg) => d({ t: 'toast', msg }),
+      setCurrency: (c) => {
+        if (c === s.currency) return;
+        d({ t: 'currency', value: c });
+        sfx.chip();
+        haptic.tap();
+      },
       bump: (bet, win) => {
-        const gain = heatGain(bet, win, s.balance);
+        // Normalise so Gold's 10,000x larger numbers do not make
+        // heat behave differently between the two currencies.
+        const norm = s.currency === 'GC' ? bet / 20_000 : bet;
+        const normWin = s.currency === 'GC' ? win / 20_000 : win;
+        const normBal = s.currency === 'GC' ? bal / 20_000 : bal;
+        const gain = heatGain(norm, normWin, normBal);
         const next = Math.min(1, heatRef.current + gain);
         heatRef.current = next;
         d({ t: 'heat', value: next });
 
+        const order = ['cold', 'warm', 'hot', 'blazing'];
         const nb = bandOf(next);
         if (nb.id !== bandRef.current) {
-          const rising =
-            ['cold', 'warm', 'hot', 'blazing'].indexOf(nb.id) >
-            ['cold', 'warm', 'hot', 'blazing'].indexOf(bandRef.current);
+          const rising = order.indexOf(nb.id) > order.indexOf(bandRef.current);
           bandRef.current = nb.id;
           if (rising) {
-            sfx.bandUp(['cold', 'warm', 'hot', 'blazing'].indexOf(nb.id));
+            sfx.bandUp(order.indexOf(nb.id));
             haptic.band();
             d({ t: 'toast', msg: `${nb.label} · ${nb.mult}× club points` });
           }
         }
       },
-    }),
-    [s],
-  );
+    };
+  }, [s]);
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }

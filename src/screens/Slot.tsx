@@ -32,21 +32,23 @@ import {
   type WinTier,
 } from '../engine/slot';
 import { systemRng } from '../engine/rng';
-import { canStake, money, moneyShort } from '../engine/economy';
+import { canStake, moneyShort } from '../engine/economy';
+import { BET_LADDER } from '../engine/currency';
 import { sfx } from '../juice/audio';
 import { haptic } from '../juice/haptics';
 import { CoinBurst, Odometer, Sheet } from '../components/bits';
 import { HeatRail } from '../components/HeatRail';
+import { CurrencyToggle } from '../components/CurrencyToggle';
 import { byId } from '../catalog';
 
-const BETS = [0.2, 0.5, 1, 2, 5, 10, 20, 50, 100];
 const STOP_AT = [430, 580, 720, 890, 1060];
 const ANTICIPATE_EXTRA = 900;
 
 const rng = systemRng();
 
 export function Slot() {
-  const { s, d, go, toast, bump } = useStore();
+  const { s, d, go, toast, bump, bal, bet: betSize, money } = useStore();
+  const BETS = BET_LADDER[s.currency];
   const game = byId(s.recentGames[0] ?? 'midnight-velvet');
   const title = game.kind === 'slot' ? game.name : 'Midnight Velvet';
 
@@ -75,21 +77,28 @@ export function Slot() {
   useEffect(() => clearTimers, []);
 
   const inFree = s.freeSpins > 0;
-  const tier: WinTier = result ? winTier(result.win, s.bet) : 'none';
+  const tier: WinTier = result ? winTier(result.win, betSize) : 'none';
 
   const spin = useCallback(() => {
     if (spinning) return;
 
-    const gate = canStake(s.bet, s.balance, s.lossThisWeek, s.limits, Date.now());
+    const gate = canStake(
+      betSize,
+      bal,
+      s.currency === 'SC',
+      s.scLossThisWeek,
+      s.limits,
+      Date.now(),
+    );
     if (!gate.ok) {
       setAuto(false);
       sfx.error();
       haptic.error();
       if (gate.reason === 'funds') {
-        toast('Not enough balance for that stake.');
-        go('cashier');
+        toast(`Not enough ${s.currency} for that stake.`);
+        go('store');
       } else if (gate.reason === 'loss') {
-        toast(`Weekly loss limit reached (${money(gate.cap)}). Play is paused.`);
+        toast(`Weekly Sweeps loss limit reached (${money(gate.cap)}). Play is paused.`);
       } else if (gate.reason === 'break') {
         toast('You are on a break.');
       }
@@ -98,12 +107,12 @@ export function Slot() {
 
     // Outcome is fixed here, before a single pixel moves.
     const finalGrid = spinGrid(rng);
-    const res = evaluate(finalGrid, s.bet);
+    const res = evaluate(finalGrid, betSize);
     const mult = inFree ? FREE_SPIN_MULT : 1;
     const payout = res.win * mult;
 
     if (inFree) d({ t: 'useFreeSpin' });
-    d({ t: 'stake', amount: s.bet, free: inFree });
+    d({ t: 'stake', amount: betSize, free: inFree });
     d({ t: 'nonce' });
 
     setSpinning(true);
@@ -144,11 +153,11 @@ export function Slot() {
             setSpinning(false);
             setGrid(finalGrid);
             setResult(res);
-            bump(s.bet, payout);
+            bump(betSize, payout);
 
             if (payout > 0) {
-              d({ t: 'settle', win: payout, bet: s.bet });
-              const t = winTier(payout, s.bet);
+              d({ t: 'settle', win: payout });
+              const t = winTier(payout, betSize);
               sfx.win(t === 'none' ? 'small' : t);
               if (t === 'epic') {
                 haptic.epic();
@@ -160,7 +169,7 @@ export function Slot() {
               } else {
                 haptic.win();
               }
-              for (let c = 0; c < Math.min(9, 3 + Math.floor(payout / s.bet)); c++) sfx.coin(c);
+              for (let c = 0; c < Math.min(9, 3 + Math.floor(payout / betSize)); c++) sfx.coin(c);
             }
 
             if (res.freeSpinsAwarded > 0) {
@@ -180,7 +189,10 @@ export function Slot() {
         }, at),
       );
     }
-  }, [spinning, s.bet, s.balance, s.lossThisWeek, s.limits, inFree, turbo, d, go, toast, bump]);
+  }, [
+    spinning, betSize, bal, s.currency, s.scLossThisWeek, s.limits,
+    inFree, turbo, d, go, toast, bump, money,
+  ]);
 
   useEffect(() => {
     spinRef.current = spin;
@@ -195,8 +207,8 @@ export function Slot() {
     return set;
   }, [result]);
 
-  const betIndex = BETS.indexOf(s.bet);
-  const stake = inFree ? 0 : s.bet;
+  const betIndex = Math.max(0, BETS.indexOf(betSize));
+  const stake = inFree ? 0 : betSize;
 
   return (
     <div className={'slot-screen' + (shake ? ' shake' : '')} key={shake}>
@@ -226,6 +238,10 @@ export function Slot() {
 
       <div style={{ padding: '12px 18px 0' }}>
         <HeatRail />
+      </div>
+
+      <div style={{ padding: '10px 18px 0' }}>
+        <CurrencyToggle compact />
       </div>
 
       {inFree && (
@@ -331,7 +347,8 @@ export function Slot() {
             </div>
             <Odometer
               className="num"
-              value={s.balance}
+              value={bal}
+              format={money}
               style={{ fontSize: 19, fontWeight: 800, display: 'block' }}
             />
             {result && result.win > 0 && (
@@ -353,7 +370,7 @@ export function Slot() {
             )}
           </div>
           <button
-            onClick={() => go('cashier')}
+            onClick={() => go('store')}
             style={{
               fontSize: 12,
               fontWeight: 700,
@@ -363,7 +380,7 @@ export function Slot() {
               borderRadius: 20,
             }}
           >
-            Deposit
+            Get coins
           </button>
         </div>
 
@@ -417,12 +434,20 @@ export function Slot() {
         </div>
       </div>
 
-      {paytableOpen && <Paytable bet={s.bet} onClose={() => setPaytableOpen(false)} />}
+      {paytableOpen && <Paytable bet={betSize} money={money} onClose={() => setPaytableOpen(false)} />}
     </div>
   );
 }
 
-function Paytable({ bet, onClose }: { bet: number; onClose: () => void }) {
+function Paytable({
+  bet,
+  money,
+  onClose,
+}: {
+  bet: number;
+  money: (n: number) => string;
+  onClose: () => void;
+}) {
   const lineBet = bet / LINES.length;
   return (
     <Sheet onClose={onClose} label="Paytable">

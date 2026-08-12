@@ -119,9 +119,9 @@ export function Eyebrow({ children }: { children: ReactNode }) {
   return <div className="eyebrow">{children}</div>;
 }
 
-export function Meter({ pct }: { pct: number }) {
+export function Meter({ pct, sweeps = false }: { pct: number; sweeps?: boolean }) {
   return (
-    <div className="meter">
+    <div className={'meter' + (sweeps ? ' sweeps' : '')}>
       <i style={{ width: Math.max(0, Math.min(100, pct * 100)) + '%' }} />
     </div>
   );

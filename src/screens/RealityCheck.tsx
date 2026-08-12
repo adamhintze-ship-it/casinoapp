@@ -3,10 +3,11 @@
    first option rather than the fine-print one. */
 
 import { useStore } from '../state/store';
-import { duration, money } from '../engine/economy';
+import { duration, usd } from '../engine/economy';
+import { fmt } from '../engine/currency';
 
 export function RealityCheck() {
-  const { s, d, go } = useStore();
+  const { s, d, go, money } = useStore();
   const mins = Math.round((Date.now() - s.sessionStart) / 60000);
   const down = s.netThisSession < 0;
 
@@ -37,7 +38,9 @@ export function RealityCheck() {
 
       <div className="card" style={{ marginBottom: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <span style={{ fontSize: 13, color: 'var(--t2)' }}>Net this session</span>
+          <span style={{ fontSize: 13, color: 'var(--t2)' }}>
+            Net this session · {s.currency}
+          </span>
           <span
             className="num"
             style={{ fontSize: 26, fontWeight: 800, color: down ? 'var(--down)' : 'var(--up)' }}
@@ -50,9 +53,9 @@ export function RealityCheck() {
 
       <div className="card" style={{ marginBottom: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: 'var(--t2)' }}>
-          <span>Balance</span>
+          <span>Spent in the store this week</span>
           <span className="num" style={{ fontWeight: 700, color: 'var(--t1)' }}>
-            {money(s.balance)}
+            {usd(s.spentThisWeek)} / {usd(s.limits.spendWeekly)}
           </span>
         </div>
         <div
@@ -64,9 +67,9 @@ export function RealityCheck() {
             marginTop: 8,
           }}
         >
-          <span>Weekly loss limit used</span>
+          <span>Weekly Sweeps loss used</span>
           <span className="num" style={{ fontWeight: 700, color: 'var(--t1)' }}>
-            {money(s.lossThisWeek)} / {money(s.limits.lossWeekly)}
+            {fmt('SC', s.scLossThisWeek)} / {fmt('SC', s.limits.scLossWeekly)}
           </span>
         </div>
       </div>
