@@ -5,3 +5,5 @@ dist
 .vite
 tsconfig.tsbuildinfo
 shots/
+velour.html
+dist-single
