@@ -1,0 +1,112 @@
+/* ============================================================
+   VELOUR — TOKENS
+   ------------------------------------------------------------
+   The whole interface hangs off one number: --heat (0 → 1).
+   JS writes it once per frame-ish; every accent colour, glow
+   radius, motion tempo and grain density derives from it, so
+   the app physically warms up as a session escalates.
+   ============================================================ */
+
+:root {
+  /* ---- the one live variable ---------------------------- */
+  --heat: 0;
+
+  /* ---- derived accent ramp: cold gold → molten ----------- */
+  --hue: calc(44 - var(--heat) * 33); /* 44 gold → 11 molten */
+  --sat: calc(52% + var(--heat) * 36%); /* 52% → 88%          */
+
+  --accent: hsl(var(--hue) var(--sat) 64%);
+  --accent-hi: hsl(var(--hue) var(--sat) 82%);
+  --accent-lo: hsl(var(--hue) calc(var(--sat) - 6%) 44%);
+  --accent-dim: hsl(var(--hue) calc(var(--sat) - 14%) 30%);
+  --accent-ink: hsl(var(--hue) 64% 7%);
+
+  --accent-a08: hsl(var(--hue) var(--sat) 64% / 0.08);
+  --accent-a14: hsl(var(--hue) var(--sat) 64% / 0.14);
+  --accent-a22: hsl(var(--hue) var(--sat) 64% / 0.22);
+  --accent-a40: hsl(var(--hue) var(--sat) 64% / 0.4);
+  --accent-a60: hsl(var(--hue) var(--sat) 64% / 0.6);
+
+  /* ---- liquid metal: the app's signature surface --------- */
+  --metal: conic-gradient(
+    from 208deg at 50% 46%,
+    hsl(var(--hue) var(--sat) 94%) 0deg,
+    hsl(var(--hue) var(--sat) 58%) 42deg,
+    hsl(var(--hue) var(--sat) 86%) 88deg,
+    hsl(var(--hue) calc(var(--sat) - 10%) 40%) 148deg,
+    hsl(var(--hue) var(--sat) 76%) 202deg,
+    hsl(var(--hue) calc(var(--sat) - 6%) 46%) 258deg,
+    hsl(var(--hue) var(--sat) 90%) 316deg,
+    hsl(var(--hue) var(--sat) 94%) 360deg
+  );
+  --metal-flat: linear-gradient(180deg, var(--accent-hi), var(--accent-lo));
+
+  /* ---- ground ------------------------------------------- */
+  --void: #08060c;
+  --panel: #0a0810;
+  --panel-hi: #120d1c;
+  --aubergine: #1b1024;
+  --aubergine-hi: #241333;
+  --wine: #4a1526;
+  --ink: #1a1008;
+
+  /* ---- content ------------------------------------------ */
+  --cream: #f5f1e8;
+  --t1: #f5f1e8;
+  --t2: rgba(245, 241, 232, 0.62);
+  --t3: rgba(245, 241, 232, 0.42);
+  --t4: rgba(245, 241, 232, 0.28);
+
+  /* ---- semantic ----------------------------------------- */
+  --up: #6ed08a;
+  --down: #e5484d;
+  --live: #e5484d;
+
+  /* ---- surfaces ----------------------------------------- */
+  --fill-1: rgba(255, 255, 255, 0.035);
+  --fill-2: rgba(255, 255, 255, 0.055);
+  --fill-3: rgba(255, 255, 255, 0.09);
+  --line-1: rgba(255, 255, 255, 0.06);
+  --line-2: rgba(255, 255, 255, 0.1);
+
+  /* ---- heat-scaled effects ------------------------------ */
+  --glow: calc(0.18 + var(--heat) * 0.62);
+  --bloom: calc(10px + var(--heat) * 34px);
+  --grain: calc(0.03 + var(--heat) * 0.05);
+  --tempo: calc(1 - var(--heat) * 0.38); /* motion tightens   */
+
+  /* ---- geometry ----------------------------------------- */
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 18px;
+  --r-xl: 22px;
+  --r-2xl: 26px;
+  --pad: 20px;
+
+  /* ---- type --------------------------------------------- */
+  --serif: 'Instrument Serif', 'Times New Roman', serif;
+  --sans: 'Manrope', -apple-system, system-ui, sans-serif;
+
+  /* ---- film grain source -------------------------------- */
+  --grain-src: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+
+  /* ---- easing ------------------------------------------- */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-back: cubic-bezier(0.2, 1.5, 0.4, 1);
+  --ease-hard: cubic-bezier(0.6, 0, 0.2, 1);
+}
+
+/* Heat bands let components make discrete jumps, not just
+   continuous fades — the moment a band flips is a beat. */
+[data-band='cold'] {
+  --band-label: 'Cold';
+}
+[data-band='warm'] {
+  --band-label: 'Warm';
+}
+[data-band='hot'] {
+  --band-label: 'Hot';
+}
+[data-band='blazing'] {
+  --band-label: 'Blazing';
+}

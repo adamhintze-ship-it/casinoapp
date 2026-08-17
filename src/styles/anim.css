@@ -1,0 +1,315 @@
+/* ============================================================
+   VELOUR — MOTION LIBRARY
+   Every duration is multiplied by --tempo, so the entire app
+   physically speeds up as heat climbs.
+   ============================================================ */
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes pulseGlow {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+@keyframes riseIn {
+  0% {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes popIn {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(1.14);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sheetUp {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideChip {
+  0% {
+    transform: translateY(24px) scale(0.7);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes barGrow {
+  from {
+    width: 0;
+  }
+  to {
+    width: var(--w);
+  }
+}
+
+/* ---- reels ------------------------------------------------ */
+@keyframes reelBlur {
+  0% {
+    transform: translateY(-33.33%);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes reelLand {
+  0% {
+    transform: translateY(-16px);
+  }
+  58% {
+    transform: translateY(5px);
+  }
+  78% {
+    transform: translateY(-2px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes symWin {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+  50% {
+    transform: scale(1.22);
+    filter: brightness(1.75) drop-shadow(0 0 14px currentColor);
+  }
+}
+
+@keyframes symAnticipate {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.5) drop-shadow(0 0 18px var(--accent));
+  }
+}
+
+/* Reel column pulsing while the game waits on a live scatter. */
+@keyframes anticipateWash {
+  0%,
+  100% {
+    background: rgba(0, 0, 0, 0.45);
+    box-shadow: inset 0 0 0 0 var(--accent-a40);
+  }
+  50% {
+    background: hsl(var(--hue) var(--sat) 30% / 0.28);
+    box-shadow: inset 0 0 24px 2px var(--accent-a40);
+  }
+}
+
+/* ---- celebration ------------------------------------------ */
+@keyframes coinFly {
+  0% {
+    transform: translate(0, 0) scale(0.35) rotate(0deg);
+    opacity: 0;
+  }
+  14% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--dx), var(--dy)) scale(1.05) rotate(var(--dr));
+    opacity: 0;
+  }
+}
+
+@keyframes flashUp {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-38px);
+    opacity: 0;
+  }
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  12% {
+    transform: translate3d(-3px, 2px, 0) rotate(-0.25deg);
+  }
+  28% {
+    transform: translate3d(4px, -2px, 0) rotate(0.3deg);
+  }
+  44% {
+    transform: translate3d(-4px, -1px, 0) rotate(-0.2deg);
+  }
+  62% {
+    transform: translate3d(3px, 2px, 0) rotate(0.18deg);
+  }
+  80% {
+    transform: translate3d(-2px, 1px, 0) rotate(-0.1deg);
+  }
+}
+
+@keyframes glowBreath {
+  0%,
+  100% {
+    box-shadow:
+      0 12px 34px hsl(var(--hue) var(--sat) 50% / calc(var(--glow) * 0.5)),
+      inset 0 -3px 8px rgba(0, 0, 0, 0.28);
+  }
+  50% {
+    box-shadow:
+      0 12px calc(30px + var(--bloom)) hsl(var(--hue) var(--sat) 62% / var(--glow)),
+      inset 0 -3px 8px rgba(0, 0, 0, 0.28);
+  }
+}
+
+@keyframes ring {
+  from {
+    transform: rotate(0);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes metalRoll {
+  from {
+    --metal-angle: 0deg;
+    transform: rotate(0deg);
+  }
+  to {
+    --metal-angle: 360deg;
+    transform: rotate(360deg);
+  }
+}
+
+/* Big-win rays behind the payout number. */
+@keyframes rays {
+  from {
+    transform: rotate(0deg) scale(1);
+  }
+  to {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes burst {
+  0% {
+    transform: scale(0.2);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+/* ---- ascent ----------------------------------------------- */
+@keyframes ropeClimb {
+  from {
+    background-position-y: 0;
+  }
+  to {
+    background-position-y: 120px;
+  }
+}
+
+@keyframes bust {
+  0% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+  22% {
+    transform: scale(1.1) translateY(-4px);
+    filter: brightness(2.2) saturate(0.2);
+  }
+  100% {
+    transform: scale(0.94) translateY(10px);
+    filter: brightness(0.55) saturate(0.35);
+  }
+}
+
+@keyframes tickUp {
+  0% {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+/* ---- heat band flip --------------------------------------- */
+@keyframes bandFlare {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
